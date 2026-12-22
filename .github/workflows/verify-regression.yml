@@ -1,0 +1,30 @@
+name: Verify isolate-numeric-format-buffer
+on:
+  push:
+    branches: [test-isolate-numeric-format-buffer]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 12
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Confirm mixed digits on the base
+        run: |
+          git restore --source=8cf7674ce30ef011af66d230888dd792074b1209 -- src/StatsdClient/Serializer/MetricSerializer.cs
+          dotnet test -f net10.0 --filter ConcurrentSerializationsKeepNumericValuesSeparate > /tmp/before 2>&1 || tail -60 /tmp/before
+          grep -F 'Expected latency:' /tmp/before
+          git restore --source=HEAD -- src/StatsdClient/Serializer/MetricSerializer.cs
+      - name: Run regression and all tests
+        run: |
+          dotnet test -f net10.0 --filter ConcurrentSerializationsKeepNumericValuesSeparate
+          dotnet test -f net10.0
+          dotnet test -f net8.0
+          dotnet pack src/StatsdClient/StatsdClient.csproj -c Release
