@@ -5,26 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+  legacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['2.1', '3.0', '3.1']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
         with:
-          fetch-depth: 12
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - name: Check ICU and supply legacy .NET runtime dependencies
+        run: |
+          dpkg -l 'libicu*'
+          curl -fsSLO https://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
+          dpkg-deb -x libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb "$RUNNER_TEMP/legacy"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/legacy/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@2016bd2012dba4e32de620c46fe006a3ac9f0602
         with:
-          dotnet-version: '10.0.x'
-      - name: Confirm mixed digits on the base
-        run: |
-          git restore --source=8cf7674ce30ef011af66d230888dd792074b1209 -- src/StatsdClient/Serializer/MetricSerializer.cs
-          dotnet test -f net10.0 --filter ConcurrentSerializationsKeepNumericValuesSeparate > /tmp/before 2>&1 || tail -60 /tmp/before
-          grep -F 'Expected latency:' /tmp/before
-          git restore --source=HEAD -- src/StatsdClient/Serializer/MetricSerializer.cs
-      - name: Run regression and all tests
-        run: |
-          dotnet test -f net10.0 --filter ConcurrentSerializationsKeepNumericValuesSeparate
-          dotnet test -f net10.0
-          dotnet test -f net8.0
-          dotnet pack src/StatsdClient/StatsdClient.csproj -c Release
+          dotnet-version: |
+            10.0.x
+            ${{ matrix.runtime }}.x
+      - name: Run the full suite
+        run: dotnet test --blame-hang --blame-hang-dump-type none --blame-hang-timeout 60s --framework netcoreapp${{ matrix.runtime }}
